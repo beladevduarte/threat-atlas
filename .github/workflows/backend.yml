@@ -1,0 +1,88 @@
+name: backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "ruff.toml", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", "ruff.toml", ".github/workflows/backend.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check ..
+      - name: Testes
+        run: python -m pytest -q
+
+  postgres-smoke:
+    # Os testes usam SQLite; aqui a API sobe contra PostgreSQL, carrega a
+    # campanha de demonstração e as rotas principais são conferidas.
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: atlas
+          POSTGRES_PASSWORD: atlas
+          POSTGRES_DB: atlas
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U atlas"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      ATLAS_DATABASE_URL: postgresql+psycopg://atlas:atlas@localhost:5432/atlas
+      ATLAS_OFFLINE: "true"
+      ATLAS_API_KEY: ci-chave
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Carregar a demonstração
+        run: python -m atlas.seed
+      - name: Subir a API
+        run: |
+          uvicorn atlas.main:app --port 8000 > api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/api/v1/health && exit 0; sleep 1; done
+          cat api.log; exit 1
+      - name: Conferir rotas
+        run: |
+          set -e
+          curl -sf localhost:8000/api/v1/stats > stats.json
+          curl -sf localhost:8000/api/v1/campaigns/1/stix > bundle.json
+          curl -sf localhost:8000/api/v1/campaigns/1/navigator > layer.json
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/api/v1/lookup -H 'Content-Type: application/json' -d '{"value":"203.0.113.45"}')" = 401
+          curl -sf -X POST localhost:8000/api/v1/lookup -H 'X-Api-Key: ci-chave' -H 'Content-Type: application/json' -d '{"value":"hxxps://cdn-arquivos[.]example/nf/2611.zip"}' > url.json
+          python - <<'EOF'
+          import json
+          stats = json.load(open("stats.json"))
+          bundle = json.load(open("bundle.json"))
+          layer = json.load(open("layer.json"))
+          url = json.load(open("url.json"))
+          print(f"{stats['indicators']} indicadores, {len(bundle['objects'])} objetos STIX, {len(layer['techniques'])} técnicas")
+          assert stats["by_verdict"].get("malicious", 0) >= 3
+          assert any(o["type"] == "campaign" for o in bundle["objects"])
+          assert url["families"] == ["QakBot"], url["families"]
+          EOF
+      - if: always()
+        run: cat api.log

@@ -94,6 +94,11 @@ def record(db: Session, ind: Indicator, obs: Observation, now: datetime) -> None
     sighting.link = obs.link[:512]
 
 
+def canonical_family(name: str, attack: Attack) -> str:
+    sw = attack.family(name)
+    return sw.name if sw else name
+
+
 def rescore(ind: Indicator, attack: Attack, now: datetime, extra_techniques: list[str] | None = None) -> None:
     evidence = [
         Evidence(s.source, SOURCES[s.source].reliability if s.source in SOURCES else INTERNAL_RELIABILITY.get(s.source, 0.5),
@@ -101,7 +106,8 @@ def rescore(ind: Indicator, attack: Attack, now: datetime, extra_techniques: lis
         for s in ind.sightings
     ]
     ind.score, ind.verdict, ind.score_breakdown = score(IocType(ind.type), evidence, now)
-    families = Counter(s.family for s in ind.sightings if s.family)
+    # Cada fonte chama a família de um jeito (QakBot, qbot, Quakbot): usa o nome do ATT&CK quando existe.
+    families = Counter(canonical_family(s.family, attack) for s in ind.sightings if s.family)
     ind.families = [name for name, _ in families.most_common(5)]
     ind.tags = sorted({t for s in ind.sightings for t in (s.tags or [])})[:30]
     techniques = attack.techniques_for(ind.families, ind.tags)

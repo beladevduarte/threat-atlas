@@ -6,7 +6,7 @@ import httpx
 from atlas.feeds import sync
 from atlas.ioc import parse
 from atlas.models import Indicator, LookupCache
-from atlas.service import graph, lookup, related_by_family
+from atlas.service import canonical_family, graph, lookup, related_by_family
 from tests.conftest import NOW
 
 QAK = "9f2c4b7e1a3d5f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5e6f7"
@@ -96,3 +96,10 @@ def test_cve_from_kev(db, settings, attack):
     ind = run(db, settings, attack, "cve-2021-44228").indicator
     assert ind.verdict == "malicious"
     assert "ransomware" in ind.tags
+
+
+def test_family_aliases_collapse_to_attack_name(attack):
+    assert canonical_family("qbot", attack) == "QakBot"
+    assert canonical_family("Quack Bot", attack) == "QakBot"
+    assert canonical_family("FamíliaNova", attack) == "FamíliaNova"
+

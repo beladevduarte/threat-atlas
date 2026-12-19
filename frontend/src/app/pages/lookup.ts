@@ -81,7 +81,7 @@ import { ScoreBar, VerdictChip } from '../shared/verdict';
       <div class="grid">
         <section class="panel">
           <h2>Base de conhecimento</h2>
-          <p class="big">{{ s.indicators }} <span>indicadores</span> · {{ s.campaigns }} <span>campanhas</span></p>
+          <p class="big">{{ s.indicators }} <span>indicadores</span> · {{ s.campaigns }} <span>{{ s.campaigns === 1 ? 'campanha' : 'campanhas' }}</span></p>
           <ul class="verdicts">
             @for (v of verdictOrder; track v) {
               @if (s.by_verdict[v]) { <li><app-verdict [verdict]="v" /> <strong>{{ s.by_verdict[v] }}</strong></li> }
@@ -126,10 +126,11 @@ import { ScoreBar, VerdictChip } from '../shared/verdict';
     .ask { max-width: 860px; margin-bottom: 2rem; }
     .ask textarea { width: 100%; font-family: var(--mono); font-size: 0.95rem; }
     .row { display: flex; align-items: center; gap: 1rem; margin-top: 0.6rem; }
-    .grid { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 1.2rem; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 1.2rem; }
     .big { font-family: var(--serif); font-size: 1.6rem; margin: 0.2rem 0 0.8rem; }
     .big span { font-family: var(--sans); font-size: 0.9rem; color: var(--ink-2); }
     .verdicts { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; }
+    .verdicts li, .recent li > span { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
     .spark { display: flex; align-items: flex-end; gap: 2px; height: 56px; border-bottom: 1px solid var(--rule); }
     .spark span { flex: 1; background: var(--ink-2); min-height: 1px; }
     .rank { padding: 0; list-style: none; margin: 0 0 1.2rem; }

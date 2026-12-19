@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiKey } from '../core/api';
+import { DEMO } from '../demo/demo-mode';
 
 @Component({
   selector: 'app-shell',
@@ -31,6 +32,9 @@ import { ApiKey } from '../core/api';
         }
       </div>
     </header>
+    @if (demo) {
+      <p class="demo">Demonstração só de leitura, com indicadores fictícios gravados da API. Experimente consultar <span class="mono">203.0.113.45</span>. <a href="https://github.com/beladevduarte/threat-atlas" target="_blank" rel="noopener">Código no GitHub</a></p>
+    }
     <main><router-outlet /></main>
     <footer>
       Dados de abuse.ch, AbuseIPDB, VirusTotal, AlienVault OTX e CISA KEV, conforme os termos de cada fonte.
@@ -38,6 +42,7 @@ import { ApiKey } from '../core/api';
     </footer>
   `,
   styles: `
+    .demo { max-width: 1240px; margin: 0 auto; padding: 0.7rem 2rem; color: var(--ink-2); font-size: 0.85rem; border-bottom: 1px dotted var(--rule); }
     .masthead { display: flex; align-items: center; gap: 2rem; padding: 0.9rem 2rem; border-bottom: 1px solid var(--rule); background: var(--paper); position: sticky; top: 0; z-index: 5; }
     .brand { display: flex; align-items: center; gap: 0.6rem; font-family: var(--serif); font-size: 1.25rem; font-weight: 600; color: var(--ink); text-decoration: none; }
     nav { display: flex; gap: 1.4rem; flex: 1; }
@@ -51,6 +56,7 @@ import { ApiKey } from '../core/api';
   `,
 })
 export class Shell {
+  protected readonly demo = DEMO;
   protected readonly key = inject(ApiKey);
   protected readonly editing = signal(false);
   protected draft = this.key.value();

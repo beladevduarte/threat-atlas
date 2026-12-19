@@ -138,7 +138,7 @@ import { ScoreBar, VerdictChip } from '../shared/verdict';
     .recent { list-style: none; padding: 0; margin: 0; }
     .recent a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     tr.dim td { color: var(--ink-3); }
-    @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+    @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   `,
 })
 export class LookupPage {

@@ -99,6 +99,13 @@ def canonical_family(name: str, attack: Attack) -> str:
     return sw.name if sw else name
 
 
+def family_names(db: Session, family: str, attack: Attack) -> list[str]:
+    """Todos os nomes com que as fontes chamaram esta família."""
+    target = canonical_family(family, attack)
+    names = db.scalars(select(Sighting.family).where(Sighting.family != "").distinct()).all()
+    return [n for n in names if canonical_family(n, attack) == target]
+
+
 def rescore(ind: Indicator, attack: Attack, now: datetime, extra_techniques: list[str] | None = None) -> None:
     evidence = [
         Evidence(s.source, SOURCES[s.source].reliability if s.source in SOURCES else INTERNAL_RELIABILITY.get(s.source, 0.5),
@@ -193,11 +200,11 @@ def graph(db: Session, root: Indicator, depth: int = 2) -> dict:
     }
 
 
-def related_by_family(db: Session, ind: Indicator, limit: int = 20) -> list[Indicator]:
+def related_by_family(db: Session, ind: Indicator, attack: Attack, limit: int = 20) -> list[Indicator]:
     """Outros indicadores da mesma família: correlação que o grafo de rede não mostra."""
     if not ind.families:
         return []
-    family = ind.families[0]
-    ids = db.scalars(select(Sighting.indicator_id).where(Sighting.family == family,
+    names = family_names(db, ind.families[0], attack)
+    ids = db.scalars(select(Sighting.indicator_id).where(Sighting.family.in_(names),
                                                          Sighting.indicator_id != ind.id).distinct().limit(limit)).all()
     return [db.get(Indicator, i) for i in ids]

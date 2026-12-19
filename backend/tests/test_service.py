@@ -6,7 +6,7 @@ import httpx
 from atlas.feeds import sync
 from atlas.ioc import parse
 from atlas.models import Indicator, LookupCache
-from atlas.service import canonical_family, graph, lookup, related_by_family
+from atlas.service import canonical_family, family_names, graph, lookup, related_by_family
 from tests.conftest import NOW
 
 QAK = "9f2c4b7e1a3d5f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5e6f7"
@@ -80,7 +80,7 @@ def test_url_builds_graph_to_host_and_payload(db, settings, attack):
 def test_family_correlation(db, settings, attack):
     ip = run(db, settings, attack, "203.0.113.45").indicator
     run(db, settings, attack, QAK)
-    assert QAK in {i.value for i in related_by_family(db, ip)}
+    assert QAK in {i.value for i in related_by_family(db, ip, attack)}
 
 
 def test_feed_sync_imports_and_scores(db, settings, attack):
@@ -103,3 +103,13 @@ def test_family_aliases_collapse_to_attack_name(attack):
     assert canonical_family("Quack Bot", attack) == "QakBot"
     assert canonical_family("FamíliaNova", attack) == "FamíliaNova"
 
+
+
+def test_family_names_finds_every_alias_seen(db, settings, attack):
+    run(db, settings, attack, QAK)
+    ind = run(db, settings, attack, "203.0.113.45").indicator
+    ind.sightings[0].family = "qbot"
+    db.flush()
+    names = family_names(db, "QakBot", attack)
+    assert {"QakBot", "qbot"} <= set(names)
+    assert QAK in {i.value for i in related_by_family(db, ind, attack)}

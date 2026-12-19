@@ -1,8 +1,23 @@
 # Threat Atlas
 
+[![backend](https://github.com/beladevduarte/threat-atlas/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/beladevduarte/threat-atlas/actions/workflows/backend.yml)
+[![frontend](https://github.com/beladevduarte/threat-atlas/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/beladevduarte/threat-atlas/actions/workflows/frontend.yml)
+
 Plataforma de inteligência de ameaças para consultar indicadores de comprometimento (IOCs), cruzar o que várias fontes públicas dizem sobre eles, explicar o risco calculado e organizar tudo em campanhas mapeadas no MITRE ATT&CK.
 
+> *Threat intelligence platform: looks up IOCs across eight public sources, explains every point of the risk score, maps findings to MITRE ATT&CK and exports STIX 2.1. Python, PostgreSQL and Angular.*
+
+**Demonstração online:** [beladevduarte.github.io/threat-atlas](https://beladevduarte.github.io/threat-atlas/). Abre no navegador, com indicadores fictícios. Experimente consultar `203.0.113.45`.
+
+![Indicador com o risco explicado fonte por fonte e o grafo de relações](docs/telas/indicador.png)
+
 Uma consulta como `203.0.113.45` passa por oito fontes, vira um veredito com a conta aberta ("+41 pontos do ThreatFox, confiança 100%, visto há 15 dias"), ganha as técnicas ATT&CK da família de malware associada e entra num grafo que liga IPs, domínios, URLs e hashes entre si. Campanhas exportam em STIX 2.1 (para MISP, OpenCTI, TAXII) e como camada do ATT&CK Navigator.
+
+## O problema
+
+Quem investiga um alerta abre cinco abas para saber se um IP é ruim, recebe cinco respostas diferentes e decide no olho. O Threat Atlas faz a mesma pergunta a todas as fontes, mostra quanto cada uma pesou na conta e perde a confiança em dado velho: um IP que foi C2 há dois meses pode ser outra máquina hoje.
+
+![Matriz do MITRE ATT&CK com as técnicas observadas na base](docs/telas/attack.png)
 
 ## O que faz
 
@@ -140,6 +155,10 @@ Testes:
 cd backend && python -m pytest -q && ruff check ..
 cd frontend && npx ng test --watch=false
 ```
+
+### Demonstração online
+
+O painel publicado no GitHub Pages não tem servidor. As respostas foram gravadas da API por `backend/tools/gravar_demo.py`, com a campanha fictícia e as fontes offline. Para rodar localmente: `cd frontend && npx ng serve --configuration demo`.
 
 ## API
 

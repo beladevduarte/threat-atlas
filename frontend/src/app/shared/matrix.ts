@@ -7,7 +7,7 @@ import { MatrixColumn } from '../core/models';
   selector: 'app-matrix',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <label class="toggle"><input type="checkbox" [checked]="onlyUsed()" (change)="onlyUsed.set(!onlyUsed())" /> Mostrar só técnicas observadas</label>
+    <label class="check"><input type="checkbox" [checked]="onlyUsed()" (change)="onlyUsed.set(!onlyUsed())" /> Mostrar só técnicas observadas</label>
     <div class="matrix">
       @for (col of columns(); track col.id) {
         <div class="col">
@@ -23,7 +23,6 @@ import { MatrixColumn } from '../core/models';
     </div>
   `,
   styles: `
-    .toggle { display: inline-flex; gap: 0.4rem; align-items: center; font-size: 0.85rem; color: var(--ink-2); margin-bottom: 0.8rem; }
     .matrix { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(9.5rem, 1fr); gap: 0.4rem; overflow-x: auto; padding-bottom: 0.5rem; }
     h4 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-2); margin: 0 0 0.4rem; min-height: 2.2em; }
     .col { display: flex; flex-direction: column; gap: 0.25rem; }

@@ -29,7 +29,7 @@ from atlas.schemas import (
     LookupIn,
     SightingOut,
 )
-from atlas.service import get_or_create, graph, lookup, related_by_family, rescore
+from atlas.service import family_names, get_or_create, graph, lookup, related_by_family, rescore
 from atlas.sources import SOURCES, http_client
 
 
@@ -82,7 +82,7 @@ def create_app(settings: Settings | None = None, client: httpx.Client | None = N
                                   for t in ind.techniques if t in attack.techniques],
             "campaigns": [{"id": c.id, "name": c.name} for c in ind.campaigns],
             "relations": rel_count,
-            "same_family": [out(o) for o in related_by_family(db, ind, 10)],
+            "same_family": [out(o) for o in related_by_family(db, ind, attack, 10)],
             "sources": [s.__dict__ for s in sources] if sources is not None else None,
         }
 
@@ -143,7 +143,8 @@ def create_app(settings: Settings | None = None, client: httpx.Client | None = N
         if verdict:
             stmt = stmt.where(Indicator.verdict == verdict)
         if family:
-            stmt = stmt.where(Indicator.id.in_(select(Sighting.indicator_id).where(Sighting.family == family)))
+            stmt = stmt.where(Indicator.id.in_(
+                select(Sighting.indicator_id).where(Sighting.family.in_(family_names(db, family, attack)))))
         total = db.scalar(select(func.count()).select_from(stmt.subquery()))
         rows = db.scalars(stmt.order_by(Indicator.score.desc(), Indicator.last_seen.desc())
                           .limit(limit).offset(offset)).all()
@@ -296,9 +297,8 @@ def create_app(settings: Settings | None = None, client: httpx.Client | None = N
         since = now - timedelta(days=30)
         by_verdict = dict(db.execute(select(Indicator.verdict, func.count()).group_by(Indicator.verdict)).all())
         by_type = dict(db.execute(select(Indicator.type, func.count()).group_by(Indicator.type)).all())
-        families = db.execute(select(Sighting.family, func.count(func.distinct(Sighting.indicator_id)))
-                              .where(Sighting.family != "").group_by(Sighting.family)
-                              .order_by(func.count(func.distinct(Sighting.indicator_id)).desc()).limit(8)).all()
+        # `families` já traz o nome do ATT&CK; contar pelos avistamentos separaria QakBot de qbot.
+        families = Counter(f for fams in db.scalars(select(Indicator.families)).all() for f in fams or [])
         techniques = Counter(t for techs in db.scalars(select(Indicator.techniques)).all() for t in techs or [])
         days = Counter(s.date().isoformat() for s in db.scalars(
             select(Sighting.observed_at).where(Sighting.observed_at >= since)).all())
@@ -307,7 +307,7 @@ def create_app(settings: Settings | None = None, client: httpx.Client | None = N
         return {
             "indicators": sum(by_type.values()), "by_verdict": by_verdict, "by_type": by_type,
             "campaigns": db.scalar(select(func.count(Campaign.id))),
-            "top_families": [{"name": f, "indicators": n} for f, n in families],
+            "top_families": [{"name": f, "indicators": n} for f, n in families.most_common(8)],
             "top_techniques": [{"id": t, "name": attack.techniques[t].name, "count": n}
                                for t, n in techniques.most_common(8) if t in attack.techniques],
             "sightings_per_day": [{"day": (since + timedelta(days=i)).date().isoformat(),

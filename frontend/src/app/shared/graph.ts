@@ -31,12 +31,16 @@ export function layout(g: Graph): { nodes: Placed[]; edges: { a: Placed; b: Plac
     }
   }
   const placed = new Map<number, Placed>();
-  const label = (n: GraphNode) => (n.value.length > 28 ? n.value.slice(0, 26) + '…' : n.value);
+  // Corta no meio: o fim da URL e do hash é o que diferencia um nó do outro.
+  const label = (n: GraphNode) => {
+    const text = n.value.replace(/^https?:\/\//, '');
+    return text.length > 26 ? `${text.slice(0, 10)}…${text.slice(-14)}` : text;
+  };
   placed.set(root.id, { ...root, x: W / 2, y: H / 2, ring: 0, label: label(root) });
 
   const first = g.nodes.filter((n) => ring.get(n.id) === 1);
   first.forEach((n, i) => {
-    const a = (2 * Math.PI * i) / Math.max(first.length, 1) - Math.PI / 2;
+    const a = (2 * Math.PI * i) / Math.max(first.length, 1) - Math.PI / 4;
     placed.set(n.id, { ...n, x: W / 2 + RINGS[1] * 1.45 * Math.cos(a), y: H / 2 + RINGS[1] * Math.sin(a), ring: 1, label: label(n) });
   });
 
@@ -50,14 +54,20 @@ export function layout(g: Graph): { nodes: Placed[]; edges: { a: Placed; b: Plac
     const pp = placed.get(p);
     if (!pp) continue;
     const base = Math.atan2(pp.y - H / 2, (pp.x - W / 2) / 1.45);
-    const spread = Math.min(0.9, 0.28 * kids.length);
+    const spread = Math.min(1.3, 0.45 * kids.length);
     kids.forEach((n, i) => {
       const a = base + (kids.length === 1 ? 0 : -spread / 2 + (spread * i) / (kids.length - 1));
       placed.set(n.id, { ...n, x: W / 2 + RINGS[2] * 1.6 * Math.cos(a), y: H / 2 + RINGS[2] * Math.sin(a), ring: 2, label: label(n) });
     });
   }
+  // "hospeda" e "hospedado em" são a mesma ligação contada pelas duas pontas: basta uma linha.
+  const drawn = new Set<string>();
   const edges = g.edges
     .filter((e) => placed.has(e.source) && placed.has(e.target))
+    .filter((e) => {
+      const pair = [e.source, e.target].sort((x, y) => x - y).join('-');
+      return !drawn.has(pair) && drawn.add(pair);
+    })
     .map((e) => ({ a: placed.get(e.source)!, b: placed.get(e.target)!, kind: e.kind }));
   return { nodes: [...placed.values()], edges };
 }
@@ -77,7 +87,7 @@ export function layout(g: Graph): { nodes: Placed[]; edges: { a: Placed; b: Plac
              (keyup.enter)="pick.emit(n.id)" [attr.transform]="'translate(' + n.x + ',' + n.y + ')'">
             <circle [attr.r]="n.root ? 11 : 7" />
             <text class="type" y="-12">{{ types[n.type] ?? n.type }}</text>
-            <text class="val" y="20">{{ n.label }}</text>
+            <text class="val" y="20" [style.text-anchor]="anchor(n.x)">{{ n.label }}</text>
           </g>
         }
       </svg>
@@ -88,7 +98,7 @@ export function layout(g: Graph): { nodes: Placed[]; edges: { a: Placed; b: Plac
   styles: `
     svg { width: 100%; height: auto; display: block; }
     line { stroke: var(--ink-3); stroke-width: 1; opacity: 0.55; }
-    text { font-family: var(--mono); text-anchor: middle; }
+    text { font-family: var(--mono); text-anchor: middle; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
     .edge { font-size: 9px; fill: var(--ink-3); }
     .type { font-size: 9px; fill: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
     .val { font-size: 10.5px; fill: var(--ink); }
@@ -109,5 +119,9 @@ export class GraphView {
   protected readonly h = H;
   protected readonly rel = RELATION_LABEL;
   protected readonly types = TYPE_LABEL;
+  /** Perto da borda o texto cresce para dentro do desenho. */
+  protected anchor(x: number): string {
+    return x < 95 ? 'start' : x > W - 95 ? 'end' : 'middle';
+  }
   protected readonly laid = computed(() => layout(this.graph()));
 }

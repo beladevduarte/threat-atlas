@@ -21,6 +21,17 @@ describe('layout do grafo', () => {
     expect([root.x, root.y]).toEqual([360, 220]);
   });
 
+  it('desenha uma linha só para ligação contada pelas duas pontas', () => {
+    const g: Graph = {
+      nodes: [node(1, true), node(2)],
+      edges: [
+        { source: 1, target: 2, kind: 'hosted_on', via: 'atlas' },
+        { source: 2, target: 1, kind: 'hosts', via: 'urlhaus' },
+      ],
+    };
+    expect(layout(g).edges.map((e) => e.kind)).toEqual(['hosted_on']);
+  });
+
   it('sem raiz não desenha nada', () => {
     expect(layout({ nodes: [node(1)], edges: [] }).nodes).toEqual([]);
   });

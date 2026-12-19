@@ -72,7 +72,7 @@ import { ScoreBar, VerdictChip } from '../shared/verdict';
           <section class="panel">
             <div class="panel-head">
               <h2>Relações</h2>
-              <span class="muted small">{{ i.relations }} ligação(ões) direta(s) · clique para navegar</span>
+              <span class="muted small">{{ i.relations }} {{ i.relations === 1 ? 'ligação direta' : 'ligações diretas' }} · clique para navegar</span>
             </div>
             @if (graph(); as g) { <app-graph [graph]="g" (pick)="open($event)" /> }
           </section>

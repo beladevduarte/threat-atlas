@@ -202,4 +202,4 @@ curl -s -X POST localhost:8000/api/v1/lookup \
 
 ## Licença
 
-MIT. Dados das fontes seguem os termos de cada uma. MITRE ATT&CK® é marca registrada da The MITRE Corporation; o recorte incluído segue os [termos de uso do ATT&CK](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
+Todos os direitos reservados. O código está público para leitura e avaliação; para reutilizar, peça autorização. Veja o arquivo [LICENSE](LICENSE). Dados das fontes seguem os termos de cada uma. MITRE ATT&CK® é marca registrada da The MITRE Corporation; o recorte incluído segue os [termos de uso do ATT&CK](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).

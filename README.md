@@ -158,7 +158,7 @@ cd frontend && npx ng test --watch=false
 
 ### Demonstração online
 
-O painel publicado no GitHub Pages não tem servidor. As respostas foram gravadas da API por `backend/tools/gravar_demo.py`, com a campanha fictícia e as fontes offline. Para rodar localmente: `cd frontend && npx ng serve --configuration demo`.
+O painel publicado no GitHub Pages não tem servidor. As respostas foram gravadas da API por `backend/tools/gravar_demo.py`, com a campanha fictícia, as fontes offline e o relógio parado em 19/12/2026, porque o score decai com o tempo. Um teste regrava tudo e falha se o arquivo publicado ficar diferente do que a API responde. Para rodar localmente: `cd frontend && npx ng serve --configuration demo`.
 
 ## API
 

@@ -16,14 +16,19 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
 from atlas.config import BASE_DIR, Settings
-from atlas.ioc import Ioc, IocType, parse
+from atlas.ioc import Ioc, IocType, host_of, parse
 
 FIXTURES = BASE_DIR / "data" / "fixtures"
 USER_AGENT = "threat-atlas/0.1 (+https://github.com/beladevduarte/threat-atlas)"
+
+
+class SourceError(Exception):
+    """A fonte respondeu, mas não com um resultado."""
 
 
 @dataclass
@@ -58,6 +63,20 @@ def _dt(value: Any) -> datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo is None else parsed.astimezone(UTC).replace(tzinfo=None)
+
+
+def _abusech(r: httpx.Response) -> dict[str, Any]:
+    """O abuse.ch responde 200 até para chave inválida; o resultado de verdade vem em query_status.
+
+    Tratar um erro como "nada encontrado" diria que um endereço malicioso está limpo,
+    e a resposta ainda ficaria no cache.
+    """
+    r.raise_for_status()
+    raw = r.json()
+    status = raw.get("query_status")
+    if status not in ("ok", "no_result", "no_results", "hash_not_found"):
+        raise SourceError(f"a fonte recusou a consulta: {status}")
+    return raw
 
 
 def _family(name: str | None) -> str:
@@ -104,26 +123,29 @@ class ThreatFox(Source):
         body = ({"query": "search_hash", "hash": ioc.value} if ioc.is_hash
                 else {"query": "search_ioc", "search_term": ioc.value})
         r = client.post("https://threatfox-api.abuse.ch/api/v1/", json=body, headers={"Auth-Key": s.abusech_key})
-        r.raise_for_status()
-        return r.json()
+        return _abusech(r)
+
+    @staticmethod
+    def _same(value: str, ioc: Ioc) -> bool:
+        """A busca do ThreatFox é por trecho: 1.2.3.4 também traz 1.2.3.40."""
+        found = parse(value) or parse(value.rsplit(":", 1)[0])
+        if found is None:
+            return False
+        return found == ioc or (ioc.type in (IocType.IPV4, IocType.DOMAIN) and host_of(found) == ioc.value)
 
     def parse(self, raw, ioc):
         if raw.get("query_status") != "ok" or not isinstance(raw.get("data"), list):
             return []
         out = []
         for item in raw["data"]:
-            related: list[tuple[Ioc, str]] = []
-            value = str(item.get("ioc", ""))
-            if item.get("ioc_type") == "ip:port" and ":" in value:
-                ip = parse(value.rsplit(":", 1)[0])
-                if ip and ip != ioc:
-                    related.append((ip, "resolves_to"))
+            if not ioc.is_hash and not self._same(str(item.get("ioc", "")), ioc):
+                continue
             out.append(Observation(
                 source=self.name, malicious=True, confidence=int(item.get("confidence_level") or 50),
                 family=_family(item.get("malware_printable")), tags=list(item.get("tags") or []),
                 summary=f"{item.get('threat_type_desc') or item.get('threat_type')}: {item.get('malware_printable')}",
                 reference=str(item.get("id", "")), observed_at=_dt(item.get("first_seen")),
-                link=f"https://threatfox.abuse.ch/ioc/{item.get('id')}/", related=related,
+                link=f"https://threatfox.abuse.ch/ioc/{item.get('id')}/",
             ))
         return out
 
@@ -145,8 +167,7 @@ class URLhaus(Source):
         else:
             endpoint, data = "host/", {"host": ioc.value}
         r = client.post(base + endpoint, data=data, headers={"Auth-Key": s.abusech_key})
-        r.raise_for_status()
-        return r.json()
+        return _abusech(r)
 
     def parse(self, raw, ioc):
         if raw.get("query_status") != "ok":
@@ -193,8 +214,7 @@ class MalwareBazaar(Source):
     def fetch(self, client, ioc, s):
         r = client.post("https://mb-api.abuse.ch/api/v1/", data={"query": "get_info", "hash": ioc.value},
                         headers={"Auth-Key": s.abusech_key})
-        r.raise_for_status()
-        return r.json()
+        return _abusech(r)
 
     def parse(self, raw, ioc):
         if raw.get("query_status") != "ok":
@@ -319,7 +339,8 @@ class OTX(Source):
         return s.otx_key
 
     def fetch(self, client, ioc, s):
-        r = client.get(f"https://otx.alienvault.com/api/v1/indicators/{self.SECTION[ioc.type]}/{ioc.value}/general",
+        value = quote(ioc.value, safe="")  # uma URL inteira ocupa um único trecho do caminho
+        r = client.get(f"https://otx.alienvault.com/api/v1/indicators/{self.SECTION[ioc.type]}/{value}/general",
                        headers={"X-OTX-API-KEY": s.otx_key})
         if r.status_code == 404:
             return {"not_found": True}

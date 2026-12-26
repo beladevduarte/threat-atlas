@@ -24,6 +24,12 @@ TLP = {
     "red": "marking-definition--5e57c739-391a-4eb3-b6be-7d15ca92d5ed",
 }
 
+# Do mais aberto ao mais restrito.
+TLP_ORDER = ["clear", "white", "green", "amber", "amber+strict", "red"]
+
+# O tipo acompanha o veredito: exportar tudo como malicioso faria quem importa bloquear endereço limpo.
+INDICATOR_TYPE = {"malicious": "malicious-activity", "suspicious": "anomalous-activity", "clean": "benign"}
+
 PATTERN = {
     IocType.IPV4: "ipv4-addr:value",
     IocType.IPV6: "ipv6-addr:value",
@@ -44,6 +50,10 @@ def _ts(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def strictest(*levels: str) -> str:
+    return max(levels, key=lambda t: TLP_ORDER.index(t) if t in TLP_ORDER else TLP_ORDER.index("amber"))
+
+
 def _escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
@@ -62,7 +72,8 @@ def bundle(*, indicators: list[dict], attack: Attack, now: datetime, tlp: str = 
         "name": "Threat Atlas", "identity_class": "system",
     }
     marking = [TLP.get(tlp, TLP["amber"])]
-    common = {"spec_version": "2.1", "created": stamp, "modified": stamp,
+    # O ID é estável, então a data de criação também precisa ser; o que muda entre exportações é `modified`.
+    common = {"spec_version": "2.1", "created": identity["created"], "modified": stamp,
               "created_by_ref": identity["id"], "object_marking_refs": marking}
     objects: list[dict] = [identity]
     seen: set[str] = set()
@@ -73,8 +84,8 @@ def bundle(*, indicators: list[dict], attack: Attack, now: datetime, tlp: str = 
             objects.append(obj)
         return obj["id"]
 
-    def rel(src: str, kind: str, dst: str) -> None:
-        add({"type": "relationship", "id": _id("relationship", src, kind, dst), **common,
+    def rel(src: str, kind: str, dst: str, **extra) -> None:
+        add({"type": "relationship", "id": _id("relationship", src, kind, dst), **common, **extra,
              "relationship_type": kind, "source_ref": src, "target_ref": dst})
 
     def attack_pattern(tid: str) -> str | None:
@@ -109,24 +120,28 @@ def bundle(*, indicators: list[dict], attack: Attack, now: datetime, tlp: str = 
                 rel(campaign_id, "uses", ap)
 
     for ind in indicators:
+        if ind.get("verdict") == "internal":
+            continue  # endereço da própria rede não sai num arquivo feito para compartilhar
         kind = IocType(ind["type"])
+        # Um indicador vermelho dentro de uma campanha verde continua vermelho.
+        own = {"object_marking_refs": [TLP[strictest(tlp, ind.get("tlp") or tlp)]]}
         if kind is IocType.CVE:
-            vid = add({"type": "vulnerability", "id": _id("vulnerability", ind["value"]), **common,
+            vid = add({"type": "vulnerability", "id": _id("vulnerability", ind["value"]), **common, **own,
                        "name": ind["value"],
                        "external_references": [{"source_name": "cve", "external_id": ind["value"]}]})
             if campaign_id:
-                rel(campaign_id, "targets", vid)
+                rel(campaign_id, "targets", vid, **own)
             continue
         first = ind.get("first_seen") or now
         iid = add({
-            "type": "indicator", "id": _id("indicator", kind.value, ind["value"]), **common,
+            "type": "indicator", "id": _id("indicator", kind.value, ind["value"]), **common, **own,
             "name": ind["value"], "pattern": pattern(kind, ind["value"]), "pattern_type": "stix",
-            "valid_from": _ts(first), "indicator_types": ["malicious-activity"],
+            "valid_from": _ts(first), "indicator_types": [INDICATOR_TYPE.get(ind.get("verdict", ""), "unknown")],
             "confidence": int(round(ind.get("score", 0))), "labels": [ind.get("verdict", "unknown")],
         })
         for fam in ind.get("families", []):
-            rel(iid, "indicates", malware(fam))
+            rel(iid, "indicates", malware(fam), **own)
         if campaign_id:
-            rel(iid, "indicates", campaign_id)
+            rel(iid, "indicates", campaign_id, **own)
 
     return {"type": "bundle", "id": _id("bundle", stamp, campaign["name"] if campaign else ""), "objects": objects}

@@ -106,3 +106,20 @@ def test_sources_list_shows_configuration(client):
     names = {s["name"]: s for s in client.get("/api/v1/sources").json()}
     assert names["cisa_kev"]["needs_key"] is False
     assert names["virustotal"]["configured"] is True  # offline conta como configurado
+
+
+def test_search_ignores_case_and_accepts_defanged_text(client):
+    client.post("/api/v1/lookup", json={"value": "CVE-2021-44228"}, headers=KEY)
+    client.post("/api/v1/lookup", json={"value": "fatura-online.example"}, headers=KEY)
+    assert client.get("/api/v1/indicators", params={"q": "cve-2021"}).json()["total"] == 1
+    assert client.get("/api/v1/indicators", params={"q": "fatura-online[.]example"}).json()["total"] == 1
+    assert client.get("/api/v1/indicators", params={"q": "%"}).json()["total"] == 0
+
+
+def test_extract_survives_hostile_text(client):
+    r = client.post("/api/v1/extract", json={"text": "http://a.example:99999/ http://b.example/\x00 1.2.3.4"})
+    assert r.status_code == 200
+
+
+def test_ready_checks_the_database(client):
+    assert client.get("/api/v1/health/ready").json() == {"status": "ok"}

@@ -78,3 +78,11 @@ def test_fetch_sends_auth_key_header():
         raw = SOURCES["threatfox"].fetch(client, parse("203.0.113.45"), s)
     assert seen == {"key": "k123", "url": "https://threatfox-api.abuse.ch/api/v1/"}
     assert SOURCES["threatfox"].parse(raw, parse("203.0.113.45")) == []
+
+
+def test_threatfox_ignores_partial_matches():
+    item = {"id": "1", "confidence_level": 100, "malware_printable": "QakBot", "threat_type": "botnet_cc"}
+    raw = {"query_status": "ok", "data": [{**item, "ioc": "203.0.113.4:443"}, {**item, "ioc": "203.0.113.45:443"}]}
+    assert len(SOURCES["threatfox"].parse(raw, parse("203.0.113.4"))) == 1
+    urls = {"query_status": "ok", "data": [{**item, "ioc": "http://a.example/x"}, {**item, "ioc": "http://aa.example/x"}]}
+    assert len(SOURCES["threatfox"].parse(urls, parse("a.example"))) == 1

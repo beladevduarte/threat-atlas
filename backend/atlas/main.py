@@ -2,7 +2,8 @@ import hmac
 from collections import Counter
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from threading import Lock
 from typing import Annotated
 
 import httpx
@@ -15,7 +16,7 @@ from atlas import feeds, stix
 from atlas.attack import Attack
 from atlas.config import Settings
 from atlas.db import Database, utcnow
-from atlas.ioc import defang, extract, is_private, parse
+from atlas.ioc import defang, extract, is_private, parse, refang
 from atlas.models import Campaign, Indicator, Relation, Sighting
 from atlas.schemas import (
     AnalystSightingIn,
@@ -29,7 +30,7 @@ from atlas.schemas import (
     LookupIn,
     SightingOut,
 )
-from atlas.service import family_names, get_or_create, graph, lookup, related_by_family, rescore
+from atlas.service import family_names, get_or_create, graph, lookup, refresh_scores, related_by_family, rescore
 from atlas.sources import SOURCES, http_client
 
 
@@ -53,8 +54,17 @@ def create_app(settings: Settings | None = None, client: httpx.Client | None = N
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"],
                        allow_headers=["Content-Type", "X-Api-Key"])
 
+    scored_on: dict[str, date | None] = {"day": None}
+    scoring = Lock()
+
     def db_session():
-        yield from database.session()
+        for db in database.session():
+            # O decaimento muda pouco de uma hora para outra: uma vez por dia basta.
+            with scoring:
+                if scored_on["day"] != clock().date():
+                    refresh_scores(db, attack, clock())
+                    scored_on["day"] = clock().date()
+            yield db
 
     def require_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
         # Sem chave configurada é modo de desenvolvimento. Com chave, toda escrita exige.
@@ -103,6 +113,12 @@ def create_app(settings: Settings | None = None, client: httpx.Client | None = N
     def health():
         return {"status": "ok", "offline": settings.offline}
 
+    @app.get("/api/v1/health/ready")
+    def ready(db: Db):
+        """Pronta para uso: além do processo, o banco responde."""
+        db.execute(select(1))
+        return {"status": "ok"}
+
     @app.get("/api/v1/sources")
     def sources():
         return [{"name": s.name, "label": s.label, "homepage": s.homepage, "types": sorted(t.value for t in s.types),
@@ -137,7 +153,7 @@ def create_app(settings: Settings | None = None, client: httpx.Client | None = N
                         limit: Annotated[int, Query(ge=1, le=200)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
         stmt = select(Indicator)
         if q:
-            stmt = stmt.where(Indicator.value.contains(q.strip().lower()))
+            stmt = stmt.where(Indicator.value.icontains(refang(q.strip()), autoescape=True))
         if type:
             stmt = stmt.where(Indicator.type == type)
         if verdict:

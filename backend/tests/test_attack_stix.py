@@ -83,3 +83,26 @@ def test_stix_ids_are_stable(attack):
     a = stix.bundle(indicators=[{"type": "domain", "value": "a.example"}], attack=attack, now=NOW)
     b = stix.bundle(indicators=[{"type": "domain", "value": "a.example"}], attack=attack, now=NOW)
     assert a == b
+
+
+def test_stix_keeps_the_stricter_marking_and_the_verdict(attack):
+    b = stix.bundle(attack=attack, now=NOW, tlp="green", campaign={"name": "C"}, indicators=[
+        {"type": "domain", "value": "vermelho.example", "tlp": "red", "verdict": "malicious"},
+        {"type": "domain", "value": "limpo.example", "tlp": "clear", "verdict": "clean"},
+        {"type": "ipv4", "value": "10.0.0.5", "verdict": "internal"},
+    ])
+    inds = {o["name"]: o for o in b["objects"] if o["type"] == "indicator"}
+    assert set(inds) == {"vermelho.example", "limpo.example"}
+    assert inds["vermelho.example"]["object_marking_refs"] == [stix.TLP["red"]]
+    assert inds["limpo.example"]["object_marking_refs"] == [stix.TLP["green"]]
+    assert inds["limpo.example"]["indicator_types"] == ["benign"]
+
+
+def test_stix_created_does_not_change_between_exports(attack):
+    def export(now):
+        objects = stix.bundle(indicators=[{"type": "domain", "value": "a.example"}], attack=attack, now=now)["objects"]
+        return next(o for o in objects if o["type"] == "indicator")
+
+    first, second = export(NOW), export(NOW.replace(year=2027))
+    assert first["id"] == second["id"] and first["created"] == second["created"]
+    assert first["modified"] < second["modified"]

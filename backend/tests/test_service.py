@@ -6,7 +6,7 @@ import httpx
 from atlas.feeds import sync
 from atlas.ioc import parse
 from atlas.models import Indicator, LookupCache
-from atlas.service import canonical_family, family_names, graph, lookup, related_by_family
+from atlas.service import canonical_family, family_names, graph, lookup, refresh_scores, related_by_family
 from tests.conftest import NOW
 
 QAK = "9f2c4b7e1a3d5f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5e6f7"
@@ -113,3 +113,43 @@ def test_family_names_finds_every_alias_seen(db, settings, attack):
     names = family_names(db, "QakBot", attack)
     assert {"QakBot", "qbot"} <= set(names)
     assert QAK in {i.value for i in related_by_family(db, ind, attack)}
+
+
+def online_lookup(db, settings, attack, value, handler, **keys):
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        r = run(db, replace(settings, offline=False, **keys), attack, value, client=client)
+    return r, {s.source: s for s in r.sources}
+
+
+def test_rejected_key_is_an_error_and_is_not_cached(db, settings, attack):
+    """O abuse.ch responde 200 para chave inválida. "Sem registro" aqui seria falso."""
+    _, status = online_lookup(db, settings, attack, "evil.example.com", abusech_key="errada",
+                              handler=lambda req: httpx.Response(200, json={"query_status": "unknown_auth_key"}))
+    assert status["threatfox"].status == status["urlhaus"].status == "error"
+    assert "unknown_auth_key" in status["threatfox"].detail
+    assert db.query(LookupCache).count() == 0
+
+
+def test_unexpected_format_does_not_break_lookup(db, settings, attack):
+    _, status = online_lookup(db, settings, attack, "8.8.4.4", abuseipdb_key="x",
+                              handler=lambda req: httpx.Response(200, json=["formato", "novo"]))
+    assert status["abuseipdb"].status == status["feodo"].status == "error"
+
+
+def test_internal_url_never_leaves(db, settings, attack):
+    calls = []
+    r, _ = online_lookup(db, settings, attack, "http://10.0.0.5/admin", virustotal_key="x",
+                         handler=lambda req: calls.append(req.url) or httpx.Response(200, json={}))
+    assert r.indicator.verdict == "internal"
+    assert calls == []
+
+
+def test_stored_score_follows_the_decay(db, settings, attack):
+    ip = run(db, settings, attack, "203.0.113.45").indicator
+    file_hash = run(db, settings, attack, QAK).indicator
+    before, hash_score = ip.score, file_hash.score
+
+    refresh_scores(db, attack, NOW + timedelta(days=60))
+    assert ip.score < before / 2
+    assert ip.verdict != "malicious"
+    assert file_hash.score == hash_score

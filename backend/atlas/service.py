@@ -5,18 +5,18 @@ from __future__ import annotations
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
 
 import httpx
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
 
 from atlas.attack import Attack
 from atlas.config import Settings
-from atlas.ioc import Ioc, IocType, is_private, parse
+from atlas.ioc import Ioc, IocType, host_of, is_private, parse
 from atlas.models import Indicator, LookupCache, Relation, Sighting
-from atlas.scoring import Evidence, score
-from atlas.sources import SOURCES, Observation, Source
+from atlas.scoring import HALF_LIFE, Evidence, score
+from atlas.sources import SOURCES, Observation, Source, SourceError
 
 # Fontes internas (cadastro manual, seed) não estão em SOURCES.
 INTERNAL_RELIABILITY = {"analyst": 1.0, "seed": 0.8}
@@ -37,13 +37,18 @@ class LookupResult:
 
 
 def get_or_create(db: Session, ioc: Ioc, now: datetime) -> Indicator:
-    ind = db.scalar(select(Indicator).where(Indicator.type == ioc.type.value, Indicator.value == ioc.value))
-    if ind is None:
-        ind = Indicator(type=ioc.type.value, value=ioc.value, first_seen=now, last_seen=now,
-                        tags=[], families=[], techniques=[], score_breakdown=[])
-        db.add(ind)
-        db.flush()
-    return ind
+    query = select(Indicator).where(Indicator.type == ioc.type.value, Indicator.value == ioc.value)
+    ind = db.scalar(query)
+    if ind is not None:
+        return ind
+    try:
+        with db.begin_nested():
+            ind = Indicator(type=ioc.type.value, value=ioc.value, first_seen=now, last_seen=now,
+                            tags=[], families=[], techniques=[], score_breakdown=[])
+            db.add(ind)
+        return ind
+    except IntegrityError:  # outra consulta cadastrou o mesmo indicador neste instante
+        return db.scalars(query).one()
 
 
 def link(db: Session, src: Indicator, dst: Indicator, kind: str, source: str, now: datetime) -> None:
@@ -56,26 +61,32 @@ def link(db: Session, src: Indicator, dst: Indicator, kind: str, source: str, no
 
 
 def _query(db: Session, client: httpx.Client | None, source: Source, ioc: Ioc, s: Settings,
-           now: datetime, force: bool) -> tuple[dict[str, Any] | None, SourceStatus]:
+           now: datetime, force: bool) -> tuple[list[Observation], SourceStatus]:
     if not source.configured(s):
-        return None, SourceStatus(source.name, "skipped", "sem chave de API configurada")
+        return [], SourceStatus(source.name, "skipped", "sem chave de API configurada")
     row = db.scalar(select(LookupCache).where(LookupCache.source == source.name,
                                               LookupCache.ioc_type == ioc.type.value,
                                               LookupCache.value == ioc.value))
     if row is not None and not force and now - row.fetched_at < timedelta(hours=s.cache_hours):
-        return row.payload, SourceStatus(source.name, "cached")
+        return source.parse(row.payload, ioc), SourceStatus(source.name, "cached")
     try:
         if s.offline or client is None:
             raw = source.offline(ioc)
         else:
             raw = source.fetch(client, ioc, s)
-    except (httpx.HTTPError, ValueError) as exc:
-        return None, SourceStatus(source.name, "error", type(exc).__name__)
+        observations = source.parse(raw, ioc)
+    except SourceError as exc:
+        return [], SourceStatus(source.name, "error", str(exc))
+    except httpx.HTTPError as exc:
+        return [], SourceStatus(source.name, "error", type(exc).__name__)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        # A fonte mudou o formato. O resto da consulta segue, e a resposta não vai para o cache.
+        return [], SourceStatus(source.name, "error", "resposta em formato inesperado")
     if row is None:
         db.add(LookupCache(source=source.name, ioc_type=ioc.type.value, value=ioc.value, payload=raw, fetched_at=now))
     else:
         row.payload, row.fetched_at = raw, now
-    return raw, SourceStatus(source.name, "fetched")
+    return observations, SourceStatus(source.name, "hit" if observations else "miss")
 
 
 def record(db: Session, ind: Indicator, obs: Observation, now: datetime) -> None:
@@ -128,10 +139,25 @@ def rescore(ind: Indicator, attack: Attack, now: datetime, extra_techniques: lis
         ind.last_seen = max([ind.last_seen, *seen])
 
 
+def refresh_scores(db: Session, attack: Attack, now: datetime) -> int:
+    """Reaplica o decaimento ao que está gravado.
+
+    O score guardado é o do dia da consulta. Sem isto, um IP visto uma vez continuaria
+    "malicioso" na lista para sempre, que é o que o decaimento existe para evitar.
+    """
+    decaying = [t.value for t, half_life in HALF_LIFE.items() if half_life]
+    rows = db.scalars(select(Indicator).where(Indicator.type.in_(decaying), Indicator.score > 0)
+                      .options(selectinload(Indicator.sightings))).all()
+    for ind in rows:
+        rescore(ind, attack, now)
+    db.commit()
+    return len(rows)
+
+
 def _derive(db: Session, ind: Indicator, ioc: Ioc, now: datetime) -> None:
     """Relações que não dependem de fonte nenhuma: a URL está no host X."""
     if ioc.type is IocType.URL:
-        host = parse(ioc.value.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0])
+        host = parse(host_of(ioc) or "")
         if host:
             link(db, ind, get_or_create(db, host, now), "hosted_on", "atlas", now)
     elif ioc.type is IocType.EMAIL:
@@ -158,16 +184,13 @@ def lookup(db: Session, ioc: Ioc, *, settings: Settings, attack: Attack, now: da
     for source in SOURCES.values():
         if not source.supports(ioc) or (only and source.name not in only):
             continue
-        raw, status = _query(db, client, source, ioc, settings, now, force)
-        if raw is not None:
-            observations = source.parse(raw, ioc)
-            status.status = ("hit" if observations else "miss") if status.status == "fetched" else status.status
-            for obs in observations:
-                record(db, ind, obs, now)
-                techniques.extend(obs.techniques)
-                for other, kind in obs.related:
-                    if other != ioc:
-                        link(db, ind, get_or_create(db, other, now), kind, source.name, now)
+        observations, status = _query(db, client, source, ioc, settings, now, force)
+        for obs in observations:
+            record(db, ind, obs, now)
+            techniques.extend(obs.techniques)
+            for other, kind in obs.related:
+                if other != ioc:
+                    link(db, ind, get_or_create(db, other, now), kind, source.name, now)
         result.sources.append(status)
 
     rescore(ind, attack, now, techniques)

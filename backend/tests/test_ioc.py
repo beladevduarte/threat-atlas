@@ -64,3 +64,23 @@ def test_extract_from_report_text():
 def test_documentation_ranges_allowed_only_in_demo():
     assert not is_private(parse("203.0.113.9"), documentation_ok=True)
     assert is_private(parse("10.1.2.3"), documentation_ok=True)
+
+
+def test_internal_hosts_inside_urls_and_names_are_private():
+    for value in ("http://10.0.0.5/admin", "https://[fd00::1]:8443/", "http://intranet/wiki", "srv01.empresa.local",
+                  "http://jenkins.corp/job", "ana@fileserver.lan"):
+        assert is_private(parse(value)), value
+    for value in ("https://cdn-arquivos.example/nf.zip", "http://8.8.8.8/", "ana@empresa.example"):
+        assert not is_private(parse(value)), value
+
+
+def test_hostile_urls_are_rejected_instead_of_breaking():
+    for raw in ("http://a.example:99999/", "http://[::1/x", "http://a.example/\x00", "http://a.example/" + "a" * 3000):
+        assert parse(raw) is None, raw[:40]
+    assert extract("veja http://a.example:99999/ e http://b.example/ok")[-1].value == "http://b.example/ok"
+
+
+def test_url_keeps_ipv6_brackets_and_unusual_port():
+    assert parse("http://[2001:DB8::1]:8080/x").value == "http://[2001:db8::1]:8080/x"
+    assert parse("http://a.example:443/").value == "http://a.example:443/"  # 443 não é a porta padrão do http
+    assert parse("https://a.example:443/").value == "https://a.example/"

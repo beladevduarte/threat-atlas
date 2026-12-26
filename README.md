@@ -84,7 +84,7 @@ O decaimento segue a meia-vida de cada tipo, porque a infraestrutura muda em rit
 | E-mail | 90 dias | |
 | Hash, CVE | não decai | um arquivo malicioso é malicioso para sempre |
 
-Há um piso de 10%: indicador antigo continua como contexto, só não dispara alarme sozinho.
+O score gravado é recalculado uma vez por dia, na primeira chamada à API, para a lista e o painel acompanharem o decaimento. Há um piso de 10%: indicador antigo continua como contexto, só não dispara alarme sozinho.
 
 | Score | Veredito |
 | --- | --- |
@@ -111,7 +111,7 @@ Confiabilidade por fonte: CISA KEV 1,0 · MalwareBazaar 0,95 · ThreatFox e Feod
 
 Desde 2025 as APIs do abuse.ch exigem uma Auth-Key gratuita, obtida em https://auth.abuse.ch. Fonte sem chave é pulada e aparece como "não consultada", nunca como "sem registro".
 
-IPs privados, de loopback e de documentação nunca são enviados para fora: consultar `10.0.0.5` não vaza a topologia da rede para terceiros.
+IPs privados, de loopback e de documentação nunca são enviados para fora, nem dentro de uma URL: consultar `10.0.0.5` ou `http://10.0.0.5/admin` não vaza a topologia da rede para terceiros. O mesmo vale para nomes internos (`.local`, `.corp`, `.lan`, host sem domínio). Esses indicadores também ficam fora da exportação STIX.
 
 ## Rodando
 
@@ -195,7 +195,7 @@ curl -s -X POST localhost:8000/api/v1/lookup \
 ## Decisões e limites
 
 - **Cache por fonte e valor**, não por consulta: duas pessoas olhando o mesmo IP no mesmo dia gastam uma chamada de API.
-- **Uma fonte que falha não derruba a consulta.** Ela aparece como "falhou" e o score sai com o que as outras disseram.
+- **Uma fonte que falha não derruba a consulta.** Ela aparece como "falhou", inclusive quando responde 200 com erro de chave ou muda de formato, e o score sai com o que as outras disseram.
 - **Feodo Tracker e CISA KEV** são arquivos públicos inteiros; a consulta individual baixa o arquivo e filtra. Para uso contínuo, prefira a importação em lote em `/feeds/.../sync` num agendamento.
 - **O grafo não resolve DNS** nem consulta passive DNS: as relações vêm só das fontes e do próprio indicador (a URL está no host X). Passive DNS é o próximo passo natural.
 - **Atribuição a ator** é campo livre na campanha. O sistema não tenta adivinhar quem está por trás, porque atribuição exige mais do que IOCs.

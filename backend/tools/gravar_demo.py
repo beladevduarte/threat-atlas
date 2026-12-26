@@ -3,6 +3,9 @@
 Roda a campanha fictícia de atlas/seed.py com as fontes offline e guarda o que
 a API responde: score, grafo e STIX saem do motor, não são escritos à mão.
 
+O relógio fica parado em MOMENTO. As evidências da campanha têm data fixa e o
+score decai com a idade: sem isso, cada gravação contaria uma história diferente.
+
     cd backend && python -m tools.gravar_demo ../frontend/src/demo-data/snapshot.json
 """
 
@@ -10,7 +13,9 @@ import asyncio
 import json
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 import httpx
 
@@ -19,8 +24,13 @@ from atlas.config import Settings
 from atlas.main import create_app
 
 
+MOMENTO = datetime(2026, 12, 19, 14, 0, tzinfo=UTC)
+
+
 async def gravar(destino: Path) -> dict:
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta:
+    with (tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as pasta,
+          mock.patch("atlas.db.datetime") as relogio):
+        relogio.now.return_value = MOMENTO
         settings = Settings(database_url=f"sqlite:///{pasta}/demo.db", api_key="", offline=True)
         seed.run(settings)
         app = create_app(settings)

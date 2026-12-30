@@ -133,7 +133,7 @@ A demonstração carrega a campanha fictícia **Fatura Falsa**: e-mail de cobran
 
 Preencha as chaves no `.env`, troque `ATLAS_OFFLINE=false`, defina `ATLAS_API_KEY` e reinicie a API. A chave vai no painel (canto superior direito) e no cabeçalho `X-Api-Key` das chamadas que gravam.
 
-Para a matriz ATT&CK completa, baixe o `enterprise-attack.json` de [mitre-attack/attack-stix-data](https://github.com/mitre-attack/attack-stix-data) e aponte `ATLAS_ATTACK_BUNDLE` para ele. Sem isso, vale o recorte em `atlas/data/attack-subset.json` (14 táticas, 39 técnicas, 6 softwares).
+Para a matriz ATT&CK completa, baixe o `enterprise-attack.json` de [mitre-attack/attack-stix-data](https://github.com/mitre-attack/attack-stix-data) e aponte `ATLAS_ATTACK_BUNDLE` para ele. Sem isso, vale o recorte em `atlas/data/attack-subset.json` (ATT&CK v20.2: 15 táticas, 39 técnicas, 6 softwares). Tags de feeds com ID que o MITRE já trocou são convertidas para o ID atual quando o bundle completo está em uso.
 
 ### Desenvolvimento
 

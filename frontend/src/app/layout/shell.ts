@@ -50,7 +50,7 @@ import { DEMO } from '../demo/demo-mode';
     nav a.on { color: var(--ink); border-bottom-color: var(--accent); }
     .key { display: flex; gap: 0.4rem; }
     .key input { width: 14rem; }
-    main { max-width: 1240px; margin: 0 auto; padding: 2rem; }
+    main { max-width: 1240px; min-height: 100vh; margin: 0 auto; padding: 2rem; }
     footer { max-width: 1240px; margin: 2rem auto 0; padding: 1.2rem 2rem 2.5rem; color: var(--ink-3); font-size: 0.8rem; border-top: 1px solid var(--rule); }
     @media (max-width: 900px) { .masthead { flex-wrap: wrap; gap: 0.8rem; padding: 0.8rem 1rem; } nav { order: 3; flex-basis: 100%; overflow-x: auto; } main { padding: 1.2rem 1rem; } }
   `,

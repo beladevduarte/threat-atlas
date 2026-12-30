@@ -35,8 +35,11 @@ def _key(name: str) -> str:
 
 
 class Attack:
-    def __init__(self, tactics: list[dict], techniques: list[Technique], software: list[Software]):
+    def __init__(self, tactics: list[dict], techniques: list[Technique], software: list[Software],
+                 version: str = "", replaced: dict[str, str] | None = None):
         self.tactics = tactics
+        self.version = version
+        self.replaced = replaced or {}  # ID revogado -> ID atual
         self.techniques = {t.id: t for t in techniques}
         self.software = {s.id: s for s in software}
         self._by_name: dict[str, Software] = {}
@@ -53,6 +56,8 @@ class Attack:
             data["tactics"],
             [Technique(**t) for t in data["techniques"]],
             [Software(**s) for s in data["software"]],
+            data.get("version", ""),
+            data.get("replaced"),
         )
 
     @classmethod
@@ -89,7 +94,17 @@ class Attack:
                 target = by_ref.get(o["target_ref"])
                 if target and target["type"] == "attack-pattern" and (tid := ext_id(target)):
                     software[o["source_ref"]].techniques.append(tid)
-        return cls(tactics, techniques, list(software.values()))
+        # Feeds continuam citando IDs que o MITRE já trocou; o bundle diz qual é o substituto.
+        everything = {o["id"]: o for o in bundle["objects"]}
+        replaced = {}
+        for o in objects:
+            if o["type"] == "relationship" and o.get("relationship_type") == "revoked-by":
+                old, new = everything.get(o["source_ref"]), by_ref.get(o["target_ref"])
+                if old and new and new["type"] == "attack-pattern" and ext_id(old) and ext_id(new):
+                    replaced[ext_id(old)] = ext_id(new)
+
+        collection = next((o for o in objects if o["type"] == "x-mitre-collection"), {})
+        return cls(tactics, techniques, list(software.values()), collection.get("x_mitre_version", ""), replaced)
 
     def family(self, name: str) -> Software | None:
         return self._by_name.get(_key(name)) if name else None
@@ -102,6 +117,7 @@ class Attack:
                 found.update(dict.fromkeys(sw.techniques))
         for tag in tags or []:
             for tid in TECHNIQUE_RE.findall(tag.upper()):
+                tid = self.replaced.get(tid, tid)
                 if tid in self.techniques:
                     found.setdefault(tid, None)
         return list(found)
@@ -124,9 +140,12 @@ class Attack:
         """Camada para importar em https://mitre-attack.github.io/attack-navigator/."""
         comments = comments or {}
         top = max(counts.values(), default=1)
+        versions = {"layer": "4.5", "navigator": "5.1.0"}
+        if self.version:
+            versions["attack"] = self.version.split(".")[0]
         return {
             "name": name,
-            "versions": {"layer": "4.5", "navigator": "5.1.0"},
+            "versions": versions,
             "domain": "enterprise-attack",
             "description": description,
             "sorting": 3,

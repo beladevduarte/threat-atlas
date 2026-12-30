@@ -21,13 +21,21 @@ def test_matrix_columns_follow_tactic_order(attack):
     cols = attack.matrix({"T1055": 3})
     assert cols[0]["shortname"] == "reconnaissance"
     assert cols[-1]["shortname"] == "impact"
-    evasion = next(c for c in cols if c["shortname"] == "defense-evasion")
-    assert {"id": "T1055", "name": "Process Injection", "count": 3} in evasion["techniques"]
+    stealth = next(c for c in cols if c["shortname"] == "stealth")
+    assert {"id": "T1055", "name": "Process Injection", "count": 3} in stealth["techniques"]
+
+
+def test_every_technique_has_a_known_tactic(attack):
+    known = {t["shortname"] for t in attack.tactics}
+    assert {"stealth", "defense-impairment"} <= known and "defense-evasion" not in known
+    for tech in attack.techniques.values():
+        assert tech.tactics and set(tech.tactics) <= known, tech.id
 
 
 def test_navigator_layer(attack):
     layer = attack.navigator_layer("x", {"T1055": 2, "T1566.002": 1, "T9999": 4})
     assert layer["domain"] == "enterprise-attack"
+    assert layer["versions"]["attack"] == "20"
     assert [t["techniqueID"] for t in layer["techniques"]] == ["T1055", "T1566.002"]
 
 
@@ -42,7 +50,10 @@ def test_stix_loader_reads_official_bundle(tmp_path):
          "kill_chain_phases": [{"kill_chain_name": "mitre-attack", "phase_name": "execution"}],
          "external_references": [{"source_name": "mitre-attack", "external_id": "T1059.001"}]},
         {"type": "attack-pattern", "id": "attack-pattern--2", "name": "Velha", "revoked": True,
-         "external_references": [{"source_name": "mitre-attack", "external_id": "T0000"}]},
+         "external_references": [{"source_name": "mitre-attack", "external_id": "T1086"}]},
+        {"type": "relationship", "id": "relationship--2", "relationship_type": "revoked-by",
+         "source_ref": "attack-pattern--2", "target_ref": "attack-pattern--1"},
+        {"type": "x-mitre-collection", "id": "x-mitre-collection--1", "x_mitre_version": "20.2"},
         {"type": "malware", "id": "malware--1", "name": "Emotet", "x_mitre_aliases": ["Emotet", "Geodo"],
          "external_references": [{"source_name": "mitre-attack", "external_id": "S0367"}]},
         {"type": "relationship", "id": "relationship--1", "relationship_type": "uses",
@@ -54,6 +65,8 @@ def test_stix_loader_reads_official_bundle(tmp_path):
     a = Attack.load(path)
     assert list(a.techniques) == ["T1059.001"]
     assert a.family("geodo").techniques == ["T1059.001"]
+    assert a.version == "20.2"
+    assert a.techniques_for([], ["T1086"]) == ["T1059.001"]
     assert a.tactics == [{"id": "TA0002", "shortname": "execution", "name": "Execution"}]
 
 
